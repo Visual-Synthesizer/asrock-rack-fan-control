@@ -26,15 +26,16 @@ import time
 # Configuration
 # ---------------------------------------------------------------------------
 
-POLL_INTERVAL = 15  # seconds between temp checks
+POLL_INTERVAL = 15       # seconds between temp checks when GPU active
+POLL_INTERVAL_IDLE = 60  # seconds between temp checks when idle
 
 # Fan curve: (gpu_temp_C, duty_percent)
 # Linear interpolation between points. Below first point = first duty.
 # Above last point = last duty.
 FAN_CURVE = [
-    (40, 30),   # GPU active, light load
-    (50, 45),   # moderate
-    (60, 60),   # heavy
+    (40, 40),   # GPU active, light load (matches MIN_DUTY)
+    (50, 50),   # moderate
+    (60, 65),   # heavy
     (70, 80),   # high
     (75, 90),   # very high
     (80, 100),  # thermal limit — full blast
@@ -44,13 +45,13 @@ FAN_CURVE = [
 # IDLE_TEMP_OFF + HYSTERESIS_C to avoid toggling.
 IDLE_TEMP_OFF = 38
 
-# BMC minimum accepted duty cycle. ASRock Rack BMCs reject 0% and values
-# below ~20%. Adjust if your board accepts lower values.
-MIN_DUTY = 20
+# Minimum duty cycle. BMC rejects below 20%, and some fans stutter
+# below ~40% on splitters. Set to your fans' smooth-running floor.
+MIN_DUTY = 40
 
 # Hysteresis: must drop this many degrees below peak before lowering duty.
 # Prevents fans from toggling when temp oscillates around a threshold.
-HYSTERESIS_C = 3
+HYSTERESIS_C = 5
 
 # Channel configuration: which IPMI channels to control (0-indexed).
 # FAN1 (channel 0) is typically CPU — excluded by default.
@@ -67,6 +68,9 @@ IPMI_CMD_READ_MODE = ["ipmitool", "raw", "0x3a", "0xd0", "0x12"]
 IPMI_CMD_READ_DUTY = ["ipmitool", "raw", "0x3a", "0xd0", "0x0f"]
 
 NUM_CHANNELS = 16
+
+# Max duty decrease per poll cycle — prevents audible fan speed jumps
+MAX_RAMP_DOWN = 5
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -242,12 +246,18 @@ def interpolate_duty(temp_c):
 
 
 def apply_hysteresis(target_duty, current_duty, current_temp, last_peak_temp):
-    """Only allow duty to decrease if temp has dropped by HYSTERESIS_C from peak."""
+    """Only allow duty to decrease if temp has dropped by HYSTERESIS_C from peak.
+    When allowed, ramp down gradually (MAX_RAMP_DOWN per cycle)."""
     if target_duty >= current_duty:
-        return target_duty, current_temp
+        # Ramping up — always allow, update peak
+        return target_duty, max(current_temp, last_peak_temp)
     else:
+        # Want to ramp down — check hysteresis
         if current_temp <= last_peak_temp - HYSTERESIS_C:
-            return target_duty, current_temp
+            # Allowed to ramp down, but do it gradually
+            new_duty = max(target_duty, current_duty - MAX_RAMP_DOWN)
+            # Reset peak to current temp once we start ramping down
+            return new_duty, current_temp
         else:
             return current_duty, last_peak_temp
 
@@ -315,7 +325,7 @@ def main():
                 log.error("Too many failures, restoring auto fan mode for safety")
                 restore_auto(channels, dry_run=args.dry_run)
                 sys.exit(1)
-            time.sleep(args.poll_interval)
+            time.sleep(POLL_INTERVAL_IDLE)
             continue
 
         consecutive_failures = 0
@@ -356,7 +366,8 @@ def main():
                     log.info("GPU temps: %s, max=%dC, duty: %d%%",
                              temps, max_temp, current_duty)
 
-        time.sleep(args.poll_interval)
+        interval = args.poll_interval if fans_on else POLL_INTERVAL_IDLE
+        time.sleep(interval)
 
 
 if __name__ == "__main__":

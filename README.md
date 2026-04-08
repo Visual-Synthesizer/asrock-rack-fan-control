@@ -49,12 +49,14 @@ Edit the constants at the top of `gpu-fan-control.py`:
 
 | Setting | Default | Description |
 |---|---|---|
-| `FAN_CURVE` | 40C/30% to 80C/100% | Temperature-to-duty mapping points |
+| `FAN_CURVE` | 40C/40% to 80C/100% | Temperature-to-duty mapping points |
 | `IDLE_TEMP_OFF` | 38 | Temp threshold below which fans drop to minimum |
-| `MIN_DUTY` | 20 | Minimum duty cycle (BMC rejects values below ~20%) |
-| `HYSTERESIS_C` | 3 | Degrees below peak before allowing duty decrease |
+| `MIN_DUTY` | 40 | Minimum duty cycle (BMC rejects below ~20%, some fans stutter below ~40%) |
+| `HYSTERESIS_C` | 5 | Degrees below peak before allowing duty decrease |
+| `MAX_RAMP_DOWN` | 5 | Max duty decrease per poll cycle (prevents audible jumps) |
 | `GPU_FAN_CHANNELS` | [5] | Fan channels to control (0-indexed) |
-| `POLL_INTERVAL` | 15 | Seconds between temperature polls |
+| `POLL_INTERVAL` | 15 | Seconds between temperature polls (active) |
+| `POLL_INTERVAL_IDLE` | 60 | Seconds between temperature polls (idle) |
 
 ### Fan Curve
 
@@ -62,10 +64,10 @@ The default fan curve:
 
 | GPU Temp | Fan Duty |
 |---|---|
-| < 40C (idle) | 20% (minimum) |
-| 40C | 30% |
-| 50C | 45% |
-| 60C | 60% |
+| < 40C (idle) | 40% (minimum) |
+| 40C | 40% |
+| 50C | 50% |
+| 60C | 65% |
 | 70C | 80% |
 | 75C | 90% |
 | 80C+ | 100% |
